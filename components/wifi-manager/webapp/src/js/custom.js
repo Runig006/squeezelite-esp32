@@ -1630,11 +1630,11 @@ function showTask(task) {
     '</td></tr>'
   );
 }
-function btExists(name) {
-  return getBTSinkOpt(name).length > 0;
+function btExists(mac) {
+  return getBTSinkOpt(mac).length > 0;
 }
-function getBTSinkOpt(name) {
-  return $(`${btSinkNamesOptSel} option:contains('${name}')`);
+function getBTSinkOpt(mac) {
+  return $(`${btSinkNamesOptSel} option[data-mac='${mac}']`);
 }
 function getMessages() {
   $.ajaxSetup({
@@ -1700,18 +1700,24 @@ function getMessages() {
             }
             var curOpt = $("#cfg-audio-bt_source-sink_name")[0].value;
             $("#cfg-audio-bt_source-sink_name").replaceWith(`<select id="cfg-audio-bt_source-sink_name" ${attrs}><option value="${curOpt}" data-bs-description="${curOpt}">${curOpt}</option></select> `);
+            $(btSinkNamesOptSel).on('change', function () {
+              const mac = $(this).find('option:selected').attr('data-mac');
+              if (mac) {
+                $('#cfg-audio-bt_source-sink_mac').val(mac);
+              }
+            });
           }
           JSON.parse(msg.message).forEach(function (btEntry) {
             //<input type="text" class="form-control bg-success" placeholder="name" hasvalue="true" longopts="sink_name" shortopts="n" checkbox="false" cmdname="cfg-audio-bt_source" id="cfg-audio-bt_source-sink_name" name="cfg-audio-bt_source-sink_name">
             //<select hasvalue="true" longopts="jack_behavior" shortopts="j" checkbox="false" cmdname="cfg-audio-general" id="cfg-audio-general-jack_behavior" name="cfg-audio-general-jack_behavior" class="form-control "><option>--</option><option>Headphones</option><option>Subwoofer</option></select>            
-            if (!btExists(btEntry.name)) {
-              $("#cfg-audio-bt_source-sink_name").append(`<option>${btEntry.name}</option>`);
-              showMessage({ type: msg.type, message: `BT Audio device found: ${btEntry.name} RSSI: ${btEntry.rssi} ` }, msgTime);
+            if (!btExists(btEntry.mac)) {
+              $("#cfg-audio-bt_source-sink_name").append(`<option data-mac="${btEntry.mac}">${btEntry.name}</option>`);
+              showMessage({ type: msg.type, message: `BT Audio device found: ${btEntry.name} (${btEntry.mac}) RSSI: ${btEntry.rssi} ` }, msgTime);
             }
-            getBTSinkOpt(btEntry.name).attr('data-bs-description', `${btEntry.name} (${btEntry.rssi}dB)`)
+            getBTSinkOpt(btEntry.mac).attr('data-bs-description', `${btEntry.name} ${btEntry.mac} (${btEntry.rssi}dB)`)
               .attr('rssi', btEntry.rssi)
               .attr('value', btEntry.name)
-              .text(`${btEntry.name} [${btEntry.rssi}dB]`).trigger('change');
+              .text(`${btEntry.name} (${btEntry.mac}) [${btEntry.rssi}dB]`).trigger('change');
 
           });
           $(btSinkNamesOptSel).append($(`${btSinkNamesOptSel} option`).remove().sort(function (a, b) {

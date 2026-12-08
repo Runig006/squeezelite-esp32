@@ -103,18 +103,20 @@ cJSON * peers_list=NULL;
 
 static struct {
 	char * sink_name;
+	bool match_mac;
+	esp_bd_addr_t sink_mac;
 } squeezelite_conf;	
 
-static cJSON * peers_list_get_entry(const char * s_peer_bdname){
+static cJSON * peers_list_get_entry(const char * s_peer_mac){
     cJSON * element=NULL;
     cJSON_ArrayForEach(element,peers_list){
-        cJSON * name = cJSON_GetObjectItem(element,"name");
-        if(name && !strcmp(cJSON_GetStringValue(name),s_peer_bdname)){
-            ESP_LOGV(TAG,"Entry name %s found in current scan list", s_peer_bdname);
+        cJSON * mac = cJSON_GetObjectItem(element,"mac");
+        if(mac && !strcmp(cJSON_GetStringValue(mac),s_peer_mac)){
+            ESP_LOGV(TAG,"Entry %s found in current scan list", s_peer_mac);
             return element;
         }
     }
-    ESP_LOGV(TAG,"Entry name %s NOT found in current scan list", s_peer_bdname);
+    ESP_LOGV(TAG,"Entry %s NOT found in current scan list", s_peer_mac);
     return NULL;
 }
 
@@ -142,15 +144,16 @@ static void peers_list_purge(){
     }    
 }
 
-static cJSON * peers_list_create_entry(const char * s_peer_bdname, int32_t rssi){
+static cJSON * peers_list_create_entry(const char * s_peer_bdname, const char * s_peer_mac, int32_t rssi){
     cJSON * entry = cJSON_CreateObject();
     cJSON_AddStringToObject(entry,"name",s_peer_bdname);
+    cJSON_AddStringToObject(entry,"mac",s_peer_mac);
     cJSON_AddNumberToObject(entry,"rssi",rssi);
     return entry;
 }
 
-static void peers_list_update_add(const char * s_peer_bdname, int32_t rssi){
-    cJSON * element= peers_list_get_entry(s_peer_bdname);
+static void peers_list_update_add(const char * s_peer_bdname, const char * s_peer_mac, int32_t rssi){
+    cJSON * element= peers_list_get_entry(s_peer_mac);
     if(element){
         cJSON * rssi_val = cJSON_GetObjectItem(element,"rssi");
         if(rssi_val && rssi_val->valuedouble != rssi){
@@ -160,13 +163,13 @@ static void peers_list_update_add(const char * s_peer_bdname, int32_t rssi){
         }
     }
     else {
-        ESP_LOGI(TAG,"Found BT Sink Device: %s rssi is %i", s_peer_bdname,rssi);
-        element = peers_list_create_entry( s_peer_bdname,  rssi);
+        ESP_LOGI(TAG,"Found BT Sink Device: %s (%s) rssi is %i", s_peer_bdname,s_peer_mac,rssi);
+        element = peers_list_create_entry( s_peer_bdname, s_peer_mac, rssi);
         cJSON_AddItemToArray(peers_list,element);
     }
 }
 
-static void peers_list_maintain(const char * s_peer_bdname, int32_t rssi){
+static void peers_list_maintain(const char * s_peer_bdname, const char * s_peer_mac, int32_t rssi){
     if(!peers_list){
         ESP_LOGV(TAG,"Initializing BT peers list");
         peers_list=cJSON_CreateArray();
@@ -179,9 +182,9 @@ static void peers_list_maintain(const char * s_peer_bdname, int32_t rssi){
         ESP_LOGV(TAG,"Purging BT peers list");
         peers_list_purge();
     }
-    if(s_peer_bdname) {
-        ESP_LOGV(TAG,"Adding/Updating peer %s rssi %i", s_peer_bdname,rssi);
-        peers_list_update_add(s_peer_bdname, rssi);
+    if(s_peer_mac) {
+        ESP_LOGV(TAG,"Adding/Updating peer %s (%s) rssi %i", s_peer_bdname,s_peer_mac,rssi);
+        peers_list_update_add(s_peer_bdname, s_peer_mac, rssi);
     }
     char * list_json = cJSON_Print(peers_list);
     if(list_json){
@@ -269,6 +272,18 @@ void hal_bluetooth_init(const char * options)
         }                
     }
 
+    char * sink_mac = config_alloc_get_default(NVS_TYPE_STR, "a2dp_sink_mac", "", 0);
+    squeezelite_conf.match_mac = sink_mac && strlen(sink_mac) > 0;
+    if(squeezelite_conf.match_mac) {
+        if(parse_mac_address(sink_mac, squeezelite_conf.sink_mac)) {
+            ESP_LOGI(TAG,"Bluetooth audio device will be matched by MAC address %s", sink_mac);
+        } else {
+            memset(squeezelite_conf.sink_mac, 0x00, sizeof(squeezelite_conf.sink_mac));
+            ESP_LOGE(TAG,"Invalid a2dp_sink_mac [%s], expected aa:bb:cc:dd:ee:ff. No Bluetooth audio device will be connected until it is fixed.", sink_mac);
+        }
+    }
+    FREE_AND_NULL(sink_mac);
+
 	ESP_LOGD(TAG,"Freeing options");
 	free(argv);
 	free(opts);
@@ -342,7 +357,7 @@ static void bt_app_gap_cb(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *pa
     case ESP_BT_GAP_DISC_STATE_CHANGED_EVT: {
 		
 		if (param->disc_st_chg.state == ESP_BT_GAP_DISCOVERY_STOPPED) {
-            peers_list_maintain(NULL, PEERS_LIST_MAINTAIN_PURGE);
+            peers_list_maintain(NULL, NULL, PEERS_LIST_MAINTAIN_PURGE);
             if (bt_app_source_a2d_state == APP_AV_STATE_DISCOVERED) {
 				set_app_source_state(APP_AV_STATE_CONNECTING);
 				ESP_LOGI(TAG,"Discovery completed.  Ready to start connecting to %s. ", s_peer_bdname);
@@ -354,7 +369,7 @@ static void bt_app_gap_cb(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *pa
             }
         } else if (param->disc_st_chg.state == ESP_BT_GAP_DISCOVERY_STARTED) {
             ESP_LOGI(TAG, "Discovery started.");
-			peers_list_maintain(NULL, PEERS_LIST_MAINTAIN_RESET);
+			peers_list_maintain(NULL, NULL, PEERS_LIST_MAINTAIN_RESET);
         }
         break;
     }
@@ -686,10 +701,13 @@ static void filter_inquiry_scan_result(esp_bt_gap_cb_param_t *param)
         ESP_LOGV(TAG,"--Device name is %s\n",s_peer_bdname);
     }
     if(strlen((char *)s_peer_bdname)>0) {
-        peers_list_maintain((const char *)s_peer_bdname, rssi);    
+        peers_list_maintain((const char *)s_peer_bdname, bda_str, rssi);
     }
 
-    if (squeezelite_conf.sink_name && strlen(squeezelite_conf.sink_name) >0 && strcmp((char *)s_peer_bdname, squeezelite_conf.sink_name) == 0) {
+    bool is_target = squeezelite_conf.match_mac
+        ? memcmp(param->disc_res.bda, squeezelite_conf.sink_mac, ESP_BD_ADDR_LEN) == 0
+        : squeezelite_conf.sink_name && strlen(squeezelite_conf.sink_name) >0 && strcmp((char *)s_peer_bdname, squeezelite_conf.sink_name) == 0;
+    if (is_target) {
         ESP_LOGI(TAG,"Found our target device. address %s, name %s", bda_str, s_peer_bdname);
 		memcpy(s_peer_bda, param->disc_res.bda, ESP_BD_ADDR_LEN);
         set_app_source_state(APP_AV_STATE_DISCOVERED);

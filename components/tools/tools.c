@@ -182,6 +182,21 @@ char * strdup_psram(const char * source){
 }
 
 /****************************************************************************************
+ * Parse a MAC address written as aa:bb:cc:dd:ee:ff
+ */
+bool parse_mac_address(const char * str, uint8_t mac[6]){
+	unsigned int bytes[6];
+	int read_len = 0;
+	if(sscanf(str, "%2x:%2x:%2x:%2x:%2x:%2x%n", &bytes[0], &bytes[1], &bytes[2], &bytes[3], &bytes[4], &bytes[5], &read_len) != 6 || read_len != 17 || str[read_len] != '\0'){
+		return false;
+	}
+	for(int i = 0; i < 6; i++){
+		mac[i] = (uint8_t)bytes[i];
+	}
+	return true;
+}
+
+/****************************************************************************************
  * Task manager
  */
 #define TASK_TLS_INDEX 1

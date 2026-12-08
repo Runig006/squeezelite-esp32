@@ -13,6 +13,8 @@ on:
         description: 'Force a Release build. When not forced, the system will check for release word in the last commit message to trigger a release'
         required: true
         type: boolean
+permissions:
+  contents: write
 jobs:
   bootstrap:
     name: Global setup
@@ -88,7 +90,7 @@ jobs:
         git add components/wifi-manager/webapp/*.cmake 
         git add components/wifi-manager/webapp/dist/*
         git commit -m "Update prebuilt objects [skip actions]"
-        git push  https://${{secrets.github_token}}@github.com/sle118/squeezelite-esp32.git
+        git push  https://x-access-token:${{secrets.github_token}}@github.com/${{ github.repository }}.git
     - name: Locally store commonly built objects
       uses: actions/upload-artifact@v4
       with:
@@ -108,13 +110,8 @@ jobs:
     needs: [bootstrap]
     strategy:
       matrix:
-        node: [I2S-4MFlash, SqueezeAmp, Muse, S3-i2s]
-        depth: [16, 32]
-        exclude:
-          - node: Muse
-            depth: 32      
-          - node: bootstrap
-            depth: 32
+        node: [I2S-4MFlash]
+        depth: [16]
     steps:
     - uses: actions/checkout@v2
       with:
@@ -226,10 +223,3 @@ jobs:
         asset_path: build/${{ env.artifact_file_name }}
         asset_name: ${{ env.artifact_file_name }}
         asset_content_type: application/octet-stream     
-  update_web_installer:
-    name: Update Web Installer After Release
-    needs: [ bootstrap, build ]
-    if: ${{ always() && !cancelled() && needs.bootstrap.outputs.release_flag == 1 && needs.bootstrap.outputs.mock == 0 }}
-    uses: ./.github/workflows/web_deploy.yml
-    secrets:
-      WEB_INSTALLER: ${{ secrets.WEB_INSTALLER }}

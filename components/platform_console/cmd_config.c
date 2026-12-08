@@ -122,6 +122,7 @@ static struct {
 
 static struct {
     struct arg_str *sink_name;
+    struct arg_str *sink_mac;
     struct arg_str *pin_code;
     //		struct arg_dbl *connect_timeout_delay;
     //		struct arg_dbl *control_delay;
@@ -348,6 +349,22 @@ static int do_bt_source_cmd(int argc, char **argv) {
             }
             free(squeezelite_cmd);
             free(new_cmd);
+        }
+    }
+    if (bt_source_args.sink_mac->count > 0) {
+        const char *mac = bt_source_args.sink_mac->sval[0];
+        uint8_t parsed_mac[6];
+        if (strlen(mac) > 0 && !parse_mac_address(mac, parsed_mac)) {
+            nerrors++;
+            fprintf(f, "Bluetooth audio device MAC address %s invalid. Expected format aa:bb:cc:dd:ee:ff, or empty to match by name.\n", mac);
+        } else {
+            err = config_set_value(NVS_TYPE_STR, "a2dp_sink_mac", mac);
+            if (err != ESP_OK) {
+                nerrors++;
+                fprintf(f, "Error setting Bluetooth audio device MAC address %s. %s\n", mac, esp_err_to_name(err));
+            } else {
+                fprintf(f, "Bluetooth audio device MAC address changed to [%s]\n", mac);
+            }
         }
     }
     if (bt_source_args.pin_code->count > 0) {
@@ -938,6 +955,11 @@ cJSON *bt_source_cb() {
         cJSON_AddStringToObject(values, "sink_name", p);
     }
     FREE_AND_NULL(p);
+    p = config_alloc_get_default(NVS_TYPE_STR, "a2dp_sink_mac", NULL, 0);
+    if (p) {
+        cJSON_AddStringToObject(values, "sink_mac", p);
+    }
+    FREE_AND_NULL(p);
     // p = config_alloc_get_default(NVS_TYPE_STR, "a2dp_ctmt", NULL, 0);
     // if(p){
     // 	cJSON_AddNumberToObject(values,"connect_timeout_delay",((double)atoi(p)/1000.0));
@@ -1278,6 +1300,7 @@ static void register_i2s_config(void) {
 
 static void register_bt_source_config(void) {
     bt_source_args.sink_name = arg_str1("n", "sink_name", "name", "Bluetooth audio device name. This applies when output mode is Bluetooth");
+    bt_source_args.sink_mac = arg_str0("m", "sink_mac", "mac", "Bluetooth audio device MAC address (aa:bb:cc:dd:ee:ff). When set, the device is matched by MAC address instead of name");
     bt_source_args.pin_code = arg_str1("p", "pin_code", "pin", "Bluetooth security/pin code. Usually 0000. This applies when output mode is Bluetooth");
     //	bt_source_args.control_delay= arg_dbl0("d","control_delay","seconds","Control response delay, in seconds. This determines the response time of the system Bluetooth events. The default value should work for the majority of cases and changing this could lead to instabilities.");
     //	bt_source_args.connect_timeout_delay= arg_dbl0("t","connect_timeout_delay","seconds","Connection timeout. Determines the maximum amount of time, in seconds, that the system will wait when connecting to a bluetooth device. Beyond this delay, a new connect attempt will be made.");
