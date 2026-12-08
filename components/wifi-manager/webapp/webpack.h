@@ -1,6 +1,6 @@
 /***********************************
 webpack_headers
-dist/css/index.3b0bbfde52d921a84f9b.css.gz,dist/favicon-32x32.png,dist/index.html.gz,dist/js/index.9884c4.bundle.js.gz,dist/js/node_vendors.9884c4.bundle.js.gz
+dist/css/index.a379c23bb439a9de3e03.css.gz,dist/favicon-32x32.png,dist/index.html.gz,dist/js/index.a39f72.bundle.js.gz,dist/js/node_vendors.a39f72.bundle.js.gz
 ***********************************/
 #pragma once
 #include <inttypes.h>
